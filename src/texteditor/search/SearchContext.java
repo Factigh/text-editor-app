@@ -13,8 +13,17 @@ public class SearchContext {
         this.strategy = strategy;
     }
 
+    public SearchStrategy getStrategy() {
+        return strategy;
+    }
+
     public List<Integer> search(String text, String query) {
         return strategy.findAll(text, query);
+    }
+
+    /** Eşleşmelerin [başlangıç, bitiş) aralıkları. */
+    public List<int[]> findRanges(String text, String query) {
+        return strategy.findRanges(text, query);
     }
 
     public String getCurrentStrategyName() {

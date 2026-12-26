@@ -9,24 +9,26 @@ import java.util.List;
  */
 public class DocumentModel {
 
-    private StringBuilder content  = new StringBuilder(); 
+    private StringBuilder content  = new StringBuilder();
     private String filePath  = null;
     private boolean modified  = false;
     private final List<DocumentObserver> observers = new ArrayList<>();
 
-    // Observer yönetimi 
-    public void addObserver(DocumentObserver obs)    { 
+    // Observer yönetimi
+    public void addObserver(DocumentObserver obs)    {
         observers.add(obs); }
-    public void removeObserver(DocumentObserver obs) { 
+    public void removeObserver(DocumentObserver obs) {
         observers.remove(obs); }
 
     private void notifyObservers(DocumentChangeEvent evt) {
-        for (DocumentObserver o : observers) {
+        // Kopya üzerinde gez: bir observer bildirim sırasında kendini silerse
+        // (örn. kapanan FindDialog) ConcurrentModificationException oluşmasın.
+        for (DocumentObserver o : new ArrayList<>(observers)) {
             o.onDocumentChanged(evt);
         }
     }
 
-    // İçerik işlemleri 
+    // İçerik işlemleri
     public void setText(String text) {
         content  = new StringBuilder(text);
         modified = true;
@@ -49,10 +51,15 @@ public class DocumentModel {
                 DocumentChangeEvent.Type.FILE_OPENED, text));
     }
 
+    /** Yeni (adsız, boş, kaydedilmiş sayılan) belge. */
+    public void markNew() {
+        markOpened(null, "");
+    }
+
     public String  getText()     {
         return content.toString(); }
-    public boolean isModified()  { 
+    public boolean isModified()  {
         return modified; }
-    public String  getFilePath() { 
+    public String  getFilePath() {
         return filePath; }
 }

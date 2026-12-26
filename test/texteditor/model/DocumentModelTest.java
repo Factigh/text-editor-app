@@ -77,4 +77,68 @@ public class DocumentModelTest {
         assertFalse(model.isModified());
         System.out.println("SONUC: Metin ve yol dogru, modified=false -> GECTI");
     }
+
+    @Test
+    public void markNew_clearsTextAndPathAndModified() {
+        model.markOpened("C:/test.txt", "eski icerik");
+        model.setText("degisti");
+        model.markNew();
+        assertEquals("", model.getText());
+        assertNull(model.getFilePath());
+        assertFalse(model.isModified());
+    }
+
+    @Test
+    public void markSaved_withNullPath_doesNotBreakObservers() {
+        List<DocumentChangeEvent> events = new ArrayList<>();
+        model.addObserver(events::add);
+        model.markSaved(null);
+        assertEquals(DocumentChangeEvent.Type.SAVED, events.get(0).getType());
+        assertNull(model.getFilePath());
+    }
+
+    @Test
+    public void markNew_notifiesObserverWithFileOpenedType() {
+        List<DocumentChangeEvent> events = new ArrayList<>();
+        model.addObserver(events::add);
+        model.markNew();
+        assertEquals(DocumentChangeEvent.Type.FILE_OPENED, events.get(0).getType());
+        assertEquals("", events.get(0).getNewContent());
+    }
+
+    @Test
+    public void setText_notifiesAllObserversWithNewContent() {
+        List<String> a = new ArrayList<>();
+        List<String> b = new ArrayList<>();
+        model.addObserver(e -> a.add(e.getNewContent()));
+        model.addObserver(e -> b.add(e.getNewContent()));
+        model.setText("yeni");
+        assertEquals(1, a.size());
+        assertEquals("yeni", a.get(0));
+        assertEquals("yeni", b.get(0));
+    }
+
+    @Test
+    public void removedObserver_isNotNotified() {
+        List<DocumentChangeEvent> events = new ArrayList<>();
+        DocumentObserver obs = events::add;
+        model.addObserver(obs);
+        model.removeObserver(obs);
+        model.setText("x");
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
+    public void observerRemovingItselfDuringNotification_doesNotCrash() {
+        List<String> second = new ArrayList<>();
+        model.addObserver(new DocumentObserver() {
+            @Override public void onDocumentChanged(DocumentChangeEvent e) {
+                model.removeObserver(this); // kendini bildirim sırasında siler
+            }
+        });
+        model.addObserver(e -> second.add(e.getNewContent()));
+        model.setText("a");
+        model.setText("b");
+        assertEquals(2, second.size()); // ikinci observer her iki bildirimi de aldı
+    }
 }

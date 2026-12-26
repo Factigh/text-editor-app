@@ -2,8 +2,6 @@ package texteditor.view;
 
 import texteditor.app.EditorApp;
 import texteditor.model.DocumentModel;
-import texteditor.model.DocumentObserver;
-import texteditor.model.DocumentChangeEvent;
 import texteditor.command.*;
 import texteditor.history.CommandHistory;
 import texteditor.iterator.WordCountService;
@@ -21,10 +19,17 @@ import java.io.*;
 import java.nio.file.*;
 
 /**
- * PATTERN: Observer (Listener) — Model değişince bu sınıf güncellenir.
  * Ana editör penceresi (JFrame).
+ *
+ * PATTERN: Observer — Bu sınıf modeli (DocumentModel) dinleyen observer'ları KURAR:
+ *   TextAreaObserver  → metin alanını günceller
+ *   TitleObserver     → pencere başlığını günceller
+ *   StatusBarObserver → durum çubuğunu günceller
+ * Model değişince ekran bu observer'lar üzerinden güncellenir; bu sınıf ekranı elle güncellemez.
  */
-public class EditorFrame extends JFrame implements DocumentObserver {
+public class EditorFrame extends JFrame {
+
+    private static final int MAX_MENU_TEXT = 40; // Geri Al menüsünde en fazla karakter
 
     private final DocumentModel  model;
     private final CommandHistory history;
@@ -35,18 +40,17 @@ public class EditorFrame extends JFrame implements DocumentObserver {
     private JMenuItem  undoItem;
     private JMenuItem  redoItem;
 
-    // Model->UI güncellemesini tetikleyen kendi değişikliği mi?
-    private boolean updatingFromModel = false;
+    private TextAreaObserver  textAreaObserver;
+    private StatusBarObserver statusBarObserver;
 
     public EditorFrame() {
         model         = new DocumentModel();
         history       = new CommandHistory();
         searchContext = new SearchContext();
 
-        model.addObserver(this); // Observer kaydı
-
         initUI();
         initMenu();
+        initObservers();
         initTextAreaListener();
 
         setTitle("TextEditor");
@@ -74,6 +78,20 @@ public class EditorFrame extends JFrame implements DocumentObserver {
 
         add(scroll,      BorderLayout.CENTER);
         add(statusLabel, BorderLayout.SOUTH);
+    }
+
+    // ── Observer kaydı ───────────────────────────────────────────
+    private void initObservers() {
+        textAreaObserver  = new TextAreaObserver(textArea);
+        statusBarObserver = new StatusBarObserver(model, textArea, statusLabel);
+
+        // Sıra önemli: önce metin alanı güncellenir, sonra ona bakan durum çubuğu.
+        model.addObserver(textAreaObserver);
+        model.addObserver(new TitleObserver(this, model));
+        model.addObserver(statusBarObserver);
+
+        // Geri Al / Yeniden Yap menüsü, geçmiş (CommandHistory) değişince güncellenir.
+        history.addChangeListener(this::updateUndoRedo);
     }
 
     // ── Menü kurulumu ────────────────────────────────────────────
@@ -161,7 +179,7 @@ public class EditorFrame extends JFrame implements DocumentObserver {
         setJMenuBar(menuBar);
     }
 
-    // ── TextArea degisince modeli guncelle ───────────────────────
+    // ── Klavye girişi: textArea → model ──────────────────────────
     private void initTextAreaListener() {
 
         // 1) Klavye kisayollarini textArea uzerinde yakala →
@@ -195,89 +213,35 @@ public class EditorFrame extends JFrame implements DocumentObserver {
             @Override public void actionPerformed(ActionEvent e) { onRedo(); }
         });
 
-        // 2) DocumentListener: sadece model senkronizasyonu + status bar.
-        //    History'ye KAYIT YAPMIYOR — onPaste/onCut/syncToModel'dan gelir.
+        // 2) DocumentListener: kullanicinin klavyeyle yazdigi / sildigi metni modele aktarir.
+        //    (Model → ekran yonu TextAreaObserver'in isidir.)
         textArea.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e)  { syncToModel(); }
             @Override public void removeUpdate(DocumentEvent e)  { syncToModel(); }
             @Override public void changedUpdate(DocumentEvent e) {}
 
             private void syncToModel() {
-                if (updatingFromModel) return;
+                // Degisiklik modelden geldiyse (TextAreaObserver yazdiysa) yoksay.
+                if (textAreaObserver.isUpdating()) return;
 
-                // Klavyeyle direkt yazilan karakterler (harf, silme vb.)
-                // updatingFromModel=false demek: bu degisiklik onPaste/onCut
-                // disinda geldi, yani normal klavye girisi.
                 final String before = model.getText();
                 final String after  = textArea.getText();
                 if (before.equals(after)) return;
 
-                updatingFromModel = true;
-                model.setText(after);
-                updatingFromModel = false;
-
-                // Klavye girisini de Command olarak kaydet (geri alinabilsin)
-                history.executeCommand(new Command() {
-                    boolean executed = true; // zaten textArea'da uygulanmis
-                    @Override public void execute() {
-                        if (!executed) { model.setText(after); }
-                        executed = true;
-                    }
-                    @Override public void undo() {
-                        model.setText(before);
-                        executed = false;
-                    }
-                    @Override public String getDescription() { return "Duzenleme"; }
-                });
-
-                updateStatusBar();
-                updateUndoRedo();
+                // Klavye girisi de Command olarak kaydedilir (geri alinabilsin).
+                // Metin zaten textArea'da; execute() sadece modeli esitler.
+                history.executeCommand(new EditCommand(model, before, after));
             }
         });
 
-        textArea.addCaretListener(e -> updateStatusBar());
-    }
-
-    // ── Observer callback ────────────────────────────────────────
-    @Override
-    public void onDocumentChanged(DocumentChangeEvent event) {
-        switch (event.getType()) {
-            case TEXT_CHANGED -> {
-                if (!updatingFromModel) {
-                    updatingFromModel = true;
-                    textArea.setText(event.getNewContent());
-                    updatingFromModel = false;
-                }
-                String title = (model.getFilePath() != null
-                        ? new File(model.getFilePath()).getName()
-                        : "Adsız");
-                setTitle("*" + title + " — TextEditor");
-            }
-            case SAVED -> {
-                String name = new File(model.getFilePath()).getName();
-                setTitle(name + " — TextEditor");
-            }
-            case FILE_OPENED -> {
-                updatingFromModel = true;
-                textArea.setText(event.getNewContent());
-                textArea.setCaretPosition(0);
-                updatingFromModel = false;
-                String name = new File(model.getFilePath()).getName();
-                setTitle(name + " — TextEditor");
-                history.clear();
-            }
-        }
-        updateStatusBar();
-        updateUndoRedo();
+        // Imlec hareket edince model degismez; durum cubugu dogrudan yenilenir.
+        textArea.addCaretListener(e -> statusBarObserver.refresh());
     }
 
     // ── Dosya işlemleri ──────────────────────────────────────────
     private void onNew() {
         if (confirmDiscard()) {
-            model.setText("");
-            model.markSaved(null);
-            textArea.setText("");
-            setTitle("Adsız — TextEditor");
+            model.markNew();
             history.clear();
         }
     }
@@ -292,6 +256,7 @@ public class EditorFrame extends JFrame implements DocumentObserver {
             try {
                 String content = Files.readString(f.toPath());
                 model.markOpened(f.getAbsolutePath(), content);
+                history.clear();
             } catch (IOException ex) {
                 JOptionPane.showMessageDialog(this,
                         "Dosya açılamadı:\n" + ex.getMessage(),
@@ -308,11 +273,29 @@ public class EditorFrame extends JFrame implements DocumentObserver {
     private void onSaveAs() {
         JFileChooser fc = new JFileChooser(EditorApp.getInstance().getLastOpenedDir());
         fc.setFileFilter(new FileNameExtensionFilter("Metin Dosyaları (*.txt)", "txt"));
-        if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+        while (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
             String path = fc.getSelectedFile().getAbsolutePath();
             if (!path.endsWith(".txt")) path += ".txt";
-            writeFile(path);
+            if (confirmOverwrite(path)) {
+                writeFile(path);
+                return;
+            }
+            // Hayır denirse kayıt penceresi tekrar açılır, başka ad seçilebilir
         }
+    }
+
+    /** Dosya zaten varsa üzerine yazmadan önce sorar. */
+    private boolean confirmOverwrite(String path) {
+        File file = new File(path);
+        if (!file.exists()) return true;
+        Object[] options = {"Evet", "Hayır"};
+        int r = JOptionPane.showOptionDialog(this,
+                file.getName() + " zaten var. Üzerine yazılsın mı?",
+                "Farklı Kaydet",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE,
+                null, options, options[1]);
+        return r == 0;
     }
 
     private void writeFile(String path) {
@@ -348,22 +331,13 @@ public class EditorFrame extends JFrame implements DocumentObserver {
 }
 
     // ── Düzenleme işlemleri ──────────────────────────────────────
+    // Komut çalışınca model değişir; ekranı observer'lar günceller.
     private void onUndo() {
-        if (history.undo()) {
-            updatingFromModel = true;
-            textArea.setText(model.getText());
-            updatingFromModel = false;
-            updateUndoRedo();
-        }
+        history.undo();
     }
 
     private void onRedo() {
-        if (history.redo()) {
-            updatingFromModel = true;
-            textArea.setText(model.getText());
-            updatingFromModel = false;
-            updateUndoRedo();
-        }
+        history.redo();
     }
 
     private void onCut() {
@@ -376,17 +350,8 @@ public class EditorFrame extends JFrame implements DocumentObserver {
         Clipboard cb = Toolkit.getDefaultToolkit().getSystemClipboard();
         cb.setContents(new StringSelection(selected), null);
 
-        // updatingFromModel=true: DocumentListener bu degisikligi
-        // tekrar history'ye kaydetmesin
-        updatingFromModel = true;
-        DeleteCommand cmd = new DeleteCommand(model, start, end);
-        history.executeCommand(cmd);
-        // Observer (onDocumentChanged) textArea'yi zaten gunceller
-        textArea.setText(model.getText());
+        history.executeCommand(new DeleteCommand(model, start, end));
         textArea.setCaretPosition(Math.min(start, model.getText().length()));
-        updatingFromModel = false;
-
-        updateUndoRedo();
     }
 
     private void onPaste() {
@@ -394,19 +359,13 @@ public class EditorFrame extends JFrame implements DocumentObserver {
             Clipboard cb = Toolkit.getDefaultToolkit().getSystemClipboard();
             String text = (String) cb.getData(DataFlavor.stringFlavor);
             if (text == null || text.isEmpty()) return;
-            int pos = textArea.getCaretPosition();
 
-            // updatingFromModel=true: DocumentListener bu degisikligi
-            // tekrar history'ye kaydetmesin
-            updatingFromModel = true;
-            PasteCommand cmd = new PasteCommand(model, text, pos);
-            history.executeCommand(cmd);
-            // Observer (onDocumentChanged) textArea'yi zaten gunceller
-            textArea.setText(model.getText());
-            textArea.setCaretPosition(Math.min(pos + text.length(), model.getText().length()));
-            updatingFromModel = false;
+            // Seçili alan varsa yapıştırılan metin onun yerine geçer
+            int start = textArea.getSelectionStart();
+            int end   = textArea.getSelectionEnd();
 
-            updateUndoRedo();
+            history.executeCommand(new PasteCommand(model, text, start, end));
+            textArea.setCaretPosition(Math.min(start + text.length(), model.getText().length()));
         } catch (Exception ignored) {}
     }
 
@@ -424,22 +383,18 @@ public class EditorFrame extends JFrame implements DocumentObserver {
     }
 
     // ── Yardımcı güncellemeler ───────────────────────────────────
-    private void updateStatusBar() {
-        try {
-            int caretPos = textArea.getCaretPosition();
-            int line  = textArea.getLineOfOffset(caretPos) + 1;
-            int col   = caretPos - textArea.getLineStartOffset(line - 1) + 1;
-            WordCountResult wc = WordCountService.count(model.getText());
-            statusLabel.setText(String.format(
-                    "  Satır: %d   Sütun: %d   |   Kelime: %d   Karakter: %d",
-                    line, col, wc.getWords(), wc.getChars()));
-        } catch (Exception ignored) {}
-    }
-
     private void updateUndoRedo() {
         undoItem.setEnabled(history.canUndo());
         redoItem.setEnabled(history.canRedo());
-        String desc = history.peekUndoDescription();
+        String desc = shorten(history.peekUndoDescription());
         undoItem.setText(desc.isEmpty() ? "Geri Al" : "Geri Al: " + desc);
+    }
+
+    /** Uzun açıklamalar (örn. kesilen koca bir paragraf) menüyü taşırmasın. */
+    private static String shorten(String desc) {
+        String oneLine = desc.replaceAll("\\s+", " ");
+        return oneLine.length() <= MAX_MENU_TEXT
+                ? oneLine
+                : oneLine.substring(0, MAX_MENU_TEXT) + "...";
     }
 }

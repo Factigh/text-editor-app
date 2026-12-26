@@ -62,4 +62,46 @@ public class SearchStrategyTest {
         List<Integer> results = strategy.findAll("test metni", "[gecersiz");
         assertTrue(results.isEmpty());
     }
+
+    // ── findRanges: eşleşmenin gerçek [başlangıç, bitiş) aralığı ──
+
+    @Test
+    public void plainSearch_findRanges_usesQueryLength() {
+        List<int[]> ranges = new PlainSearch().findRanges("cat and catfish", "cat");
+        assertEquals(2, ranges.size());
+        assertArrayEquals(new int[]{0, 3},  ranges.get(0));
+        assertArrayEquals(new int[]{8, 11}, ranges.get(1));
+    }
+
+    @Test
+    public void caseInsensitiveSearch_findRanges_usesQueryLength() {
+        List<int[]> ranges = new CaseInsensitiveSearch().findRanges("Hello hello", "hello");
+        assertEquals(2, ranges.size());
+        assertArrayEquals(new int[]{0, 5},  ranges.get(0));
+        assertArrayEquals(new int[]{6, 11}, ranges.get(1));
+    }
+
+    @Test
+    public void regexSearch_findRanges_returnsRealMatchLength() {
+        // "\\d+" ifadesi 3 karakter ama eşleşmeler 6 ve 1 karakter uzunluğunda
+        List<int[]> ranges = new RegexSearch().findRanges("abc 123456 def 7", "\\d+");
+        assertEquals(2, ranges.size());
+        assertArrayEquals(new int[]{4, 10},  ranges.get(0));
+        assertArrayEquals(new int[]{15, 16}, ranges.get(1));
+    }
+
+    @Test
+    public void regexSearch_findRanges_invalidPattern_returnsEmptyList() {
+        assertTrue(new RegexSearch().findRanges("test", "[gecersiz").isEmpty());
+    }
+
+    @Test
+    public void searchContext_switchesStrategyAtRuntime() {
+        SearchContext ctx = new SearchContext();
+        assertTrue(ctx.getStrategy() instanceof PlainSearch);
+        ctx.setStrategy(new RegexSearch());
+        assertTrue(ctx.getStrategy() instanceof RegexSearch);
+        assertEquals("Regex", ctx.getCurrentStrategyName());
+        assertEquals(1, ctx.findRanges("a1b", "\\d").size());
+    }
 }

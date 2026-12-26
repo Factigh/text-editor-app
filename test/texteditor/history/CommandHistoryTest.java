@@ -83,4 +83,34 @@ public class CommandHistoryTest {
         assertFalse(history.canUndo());
         assertFalse(history.canRedo());
     }
+
+    @Test
+    public void changeListener_seesFinalStateAfterExecute() {
+        int[] counter = {0};
+        boolean[] canUndoSeen = {false};
+        history.addChangeListener(() -> canUndoSeen[0] = history.canUndo());
+        history.executeCommand(new IncrementCommand(counter));
+        assertTrue(canUndoSeen[0]); // dinleyici komut yığına eklendikten SONRA çağrılır
+    }
+
+    @Test
+    public void changeListener_calledOnExecuteUndoRedoAndClear() {
+        int[] counter = {0};
+        int[] calls = {0};
+        history.addChangeListener(() -> calls[0]++);
+        history.executeCommand(new IncrementCommand(counter));
+        history.undo();
+        history.redo();
+        history.clear();
+        assertEquals(4, calls[0]);
+    }
+
+    @Test
+    public void changeListener_notCalledWhenUndoOnEmptyHistory() {
+        int[] calls = {0};
+        history.addChangeListener(() -> calls[0]++);
+        history.undo();
+        history.redo();
+        assertEquals(0, calls[0]);
+    }
 }
