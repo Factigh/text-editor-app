@@ -10,7 +10,7 @@ import texteditor.model.DocumentModel;
 public class PasteCommand implements Command {
 
     private final DocumentModel model;
-    private final String clipboardText; //Panadon gelen metin
+    private final String clipboardText; //Panodan gelen metin
     private final int start;            // yapıştırmanın başladığı konum
     private final int end;              // değiştirilecek alanın sonu (start ile aynıysa sadece ekleme)
     private String snapshot;

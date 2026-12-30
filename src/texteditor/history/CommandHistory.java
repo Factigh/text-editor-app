@@ -15,7 +15,7 @@ import java.util.List;
  */
 public class CommandHistory {
     private static final int MAX_HISTORY = 100;
-//Yapılan işemleri tutan geri al yığını. LIFO (last in first out) mantığıyla çalışır.
+//Yapılan işlemleri tutan geri al yığını. LIFO (last in first out) mantığıyla çalışır.
     private final Deque<Command> undoStack = new ArrayDeque<>();
     //yapılan işlemleri geri getirmek için kullanılan yığın.
     private final Deque<Command> redoStack = new ArrayDeque<>();

@@ -8,8 +8,7 @@ public class DocumentChangeEvent {
     public enum Type {
         TEXT_CHANGED,
         SAVED,
-        FILE_OPENED,
-        TITLE_CHANGED
+        FILE_OPENED
     }
 
     private final Type   type;
